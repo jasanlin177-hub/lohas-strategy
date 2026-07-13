@@ -49,6 +49,28 @@ FALLBACK_STOCK_SUGGESTIONS = {
     "2412.TW": "中華電",
 }
 
+# 台灣、亞洲、美國重要指數與 ETF（固定清單，不隨每日股票清單更新而變動）
+INDEX_SUGGESTIONS = {
+    # 台灣
+    "^TWII": "台灣加權指數",
+    # 亞洲
+    "^HSI": "恆生指數（香港）",
+    "^N225": "日經225指數（日本）",
+    "^KS11": "韓國綜合指數 KOSPI",
+    "^STI": "新加坡海峽時報指數",
+    "000001.SS": "上證指數（中國）",
+    # 美國
+    "^GSPC": "S&P 500 指數",
+    "^DJI": "道瓊工業指數",
+    "^IXIC": "那斯達克綜合指數",
+    "^SOX": "費城半導體指數",
+    "^RUT": "羅素2000指數",
+    "SPY": "SPDR S&P500 ETF",
+    "QQQ": "Invesco 那斯達克100 ETF",
+    "VOO": "Vanguard S&P500 ETF",
+    "DIA": "SPDR 道瓊工業 ETF",
+}
+
 STOCK_CODE_PATTERN = re.compile(r"^\d{4}$|^00\d{3,4}[A-Z]?$")
 
 
@@ -86,7 +108,7 @@ def load_full_stock_list():
     return stock_map or FALLBACK_STOCK_SUGGESTIONS
 
 
-STOCK_SUGGESTIONS = load_full_stock_list()
+STOCK_SUGGESTIONS = {**load_full_stock_list(), **INDEX_SUGGESTIONS}
 # 用字典精確對照「顯示字串 → 代號」，避免用空白切字串猜代號（公司名稱可能含空白，清單也可能不完整）
 DISPLAY_TO_CODE = {f"{code} {name}": code for code, name in STOCK_SUGGESTIONS.items()}
 STOCK_OPTIONS = sorted(DISPLAY_TO_CODE.keys(), key=lambda s: s.split(" ")[0])
@@ -102,12 +124,12 @@ with st.container(border=True):
         )
         default_index = STOCK_OPTIONS.index(default_display) if default_display in STOCK_OPTIONS else 0
         stock_choice = st.selectbox(
-            "股票代號",
+            "指數/ETF/股票代號",
             options=STOCK_OPTIONS,
             index=default_index,
             accept_new_options=True,
             filter_mode="fuzzy",
-            help="輸入 1~2 個字即可從全台股清單中篩選（清單每日自動更新），也可直接輸入其他股票代號（例如 2308.TW）",
+            help="輸入 1~2 個字即可從全台股、台美亞重要指數與 ETF 清單中篩選（股票清單每日自動更新），也可直接輸入其他代號（例如 2308.TW、^VIX）",
         )
         # 從清單中選的項目用字典精確對照代號；若是使用者自行輸入的自訂文字，則直接當作代號使用
         stock_symbol = DISPLAY_TO_CODE.get(stock_choice, stock_choice.strip()) if stock_choice else "0050.TW"
@@ -183,7 +205,7 @@ with st.spinner("下載資料並計算中..."):
     df, advice = calculate_lohas_strategy(stock_symbol, years_window)
 
 if df is None:
-    st.error(f"查無「{stock_symbol}」的資料，請確認股票代號是否正確。")
+    st.error(f"查無「{stock_symbol}」的資料，請確認指數/ETF/股票代號是否正確。")
     st.stop()
 
 val_price = advice["price"]
