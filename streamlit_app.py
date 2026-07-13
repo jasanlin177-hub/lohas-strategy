@@ -87,18 +87,20 @@ def load_full_stock_list():
 
 
 STOCK_SUGGESTIONS = load_full_stock_list()
-STOCK_OPTIONS = sorted(
-    (f"{code} {name}" for code, name in STOCK_SUGGESTIONS.items()),
-    key=lambda s: s.split(" ")[0],
-)
+# 用字典精確對照「顯示字串 → 代號」，避免用空白切字串猜代號（公司名稱可能含空白，清單也可能不完整）
+DISPLAY_TO_CODE = {f"{code} {name}": code for code, name in STOCK_SUGGESTIONS.items()}
+STOCK_OPTIONS = sorted(DISPLAY_TO_CODE.keys(), key=lambda s: s.split(" ")[0])
 
 # ================= 參數設定（主頁） =================
 with st.container(border=True):
     st.subheader("⚙️ 參數設定")
     col_a, col_b, col_c, col_d = st.columns([2, 2, 2, 1])
     with col_a:
-        default_choice = f"0050.TW {STOCK_SUGGESTIONS.get('0050.TW', '元大台灣50')}"
-        default_index = STOCK_OPTIONS.index(default_choice) if default_choice in STOCK_OPTIONS else 0
+        default_display = next(
+            (opt for opt, code in DISPLAY_TO_CODE.items() if code == "0050.TW"),
+            STOCK_OPTIONS[0] if STOCK_OPTIONS else "0050.TW 元大台灣50",
+        )
+        default_index = STOCK_OPTIONS.index(default_display) if default_display in STOCK_OPTIONS else 0
         stock_choice = st.selectbox(
             "股票代號",
             options=STOCK_OPTIONS,
@@ -107,7 +109,8 @@ with st.container(border=True):
             filter_mode="fuzzy",
             help="輸入 1~2 個字即可從全台股清單中篩選（清單每日自動更新），也可直接輸入其他股票代號（例如 2308.TW）",
         )
-        stock_symbol = stock_choice.split(" ")[0].strip() if stock_choice else "0050.TW"
+        # 從清單中選的項目用字典精確對照代號；若是使用者自行輸入的自訂文字，則直接當作代號使用
+        stock_symbol = DISPLAY_TO_CODE.get(stock_choice, stock_choice.strip()) if stock_choice else "0050.TW"
     with col_b:
         years_window = st.slider("回溯年限（年）", min_value=1.0, max_value=10.0, value=3.5, step=0.5)
     with col_c:
