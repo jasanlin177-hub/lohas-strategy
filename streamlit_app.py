@@ -16,12 +16,60 @@ st.set_page_config(page_title="樂活五線譜分析", page_icon="📊", layout=
 st.title("📊 樂活五線譜分析")
 st.caption(f"資料來源：Yahoo Finance｜更新時間：{datetime.now().strftime('%Y-%m-%d %H:%M')}")
 
+# 讓表格文字自動換行，避免欄位被截斷或需要橫向捲動
+st.markdown(
+    """
+    <style>
+    div[data-testid="stTable"] table { width: 100%; table-layout: fixed; }
+    div[data-testid="stTable"] td, div[data-testid="stTable"] th {
+        white-space: normal !important;
+        word-break: break-word;
+        vertical-align: top;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ================= 常用股票代號清單（供輸入建議） =================
+STOCK_SUGGESTIONS = {
+    "0050.TW": "元大台灣50",
+    "0056.TW": "元大高股息",
+    "006208.TW": "富邦台50",
+    "00631L.TW": "元大台灣50正2",
+    "00675L.TW": "富邦台灣加權正2",
+    "00637L.TW": "元大滬深300正2",
+    "00733.TW": "富邦臺灣中小",
+    "00878.TW": "國泰永續高股息",
+    "00919.TW": "群益台灣精選高息",
+    "00929.TW": "復華台灣科技優息",
+    "2330.TW": "台積電",
+    "2317.TW": "鴻海",
+    "2454.TW": "聯發科",
+    "2412.TW": "中華電",
+    "2882.TW": "國泰金",
+    "2881.TW": "富邦金",
+    "2886.TW": "兆豐金",
+    "1301.TW": "台塑",
+    "2603.TW": "長榮",
+    "3008.TW": "大立光",
+}
+STOCK_OPTIONS = [f"{code} {name}" for code, name in STOCK_SUGGESTIONS.items()]
+
 # ================= 參數設定（主頁） =================
 with st.container(border=True):
     st.subheader("⚙️ 參數設定")
     col_a, col_b, col_c, col_d = st.columns([2, 2, 2, 1])
     with col_a:
-        stock_symbol = st.text_input("股票代號", value="0050.TW")
+        stock_choice = st.selectbox(
+            "股票代號",
+            options=STOCK_OPTIONS,
+            index=0,
+            accept_new_options=True,
+            filter_mode="fuzzy",
+            help="輸入 1~2 個字即可從清單中篩選，也可直接輸入其他股票代號（例如 2308.TW）",
+        )
+        stock_symbol = stock_choice.split(" ")[0].strip() if stock_choice else "0050.TW"
     with col_b:
         years_window = st.slider("回溯年限（年）", min_value=1.0, max_value=10.0, value=3.5, step=0.5)
     with col_c:
@@ -152,6 +200,33 @@ if show_strategy:
 
     strategy_rows = [
         {
+            "zone": "p2sd",
+            "五線譜位置": "漲至 +2SD",
+            "市場情緒": "極度樂觀",
+            "訊號含義": "風險警示：機率上的超漲區，隨時可能回調。",
+            "操作動作 (SOP)": "【防守/現金】續抱 0050 或考慮減碼轉現金",
+            "目標持股配置": "陸續出脫至 100% (0050)",
+            "策略邏輯": "此時嚴禁持有槓桿ETF。若保守者甚至可減碼 0050，保留現金等待下一次循環。",
+        },
+        {
+            "zone": "p1sd",
+            "五線譜位置": "漲至 +1SD",
+            "市場情緒": "相對樂觀",
+            "訊號含義": "獲利了結(二)：股價高於平均，追高風險增加。",
+            "操作動作 (SOP)": "【逐步退場】將手上 15% 的 00631L 賣出轉回 0050",
+            "目標持股配置": "75% (0050) / 25% (00631L)",
+            "策略邏輯": "魚尾留給別人吃。此階段正2雖漲得快，但若回檔也跌得深，回歸原型ETF以保住戰果。",
+        },
+        {
+            "zone": "tl",
+            "五線譜位置": "回升至 TL(趨勢線)",
+            "市場情緒": "價值回歸",
+            "訊號含義": "獲利了結(一)：股價回到合理區間，魚身已吃到一段。",
+            "操作動作 (SOP)": "【逐步退場】將手上 30% 的 00631L 賣出轉回 0050",
+            "目標持股配置": "60% (0050) / 40% (00631L)",
+            "策略邏輯": "鎖住低檔加碼的獲利，避免因市場在均線附近震盪造成槓桿耗損（Volatility Drag）。",
+        },
+        {
             "zone": "m1sd",
             "五線譜位置": "跌破 −1SD",
             "市場情緒": "相對悲觀",
@@ -169,33 +244,6 @@ if show_strategy:
             "目標持股配置": "30% (0050) / 70% (00631L)",
             "策略邏輯": "在勝率最高時將槓桿開到最大（此策略上限），利用正2在反彈段的複利效應最大化獲利。",
         },
-        {
-            "zone": "tl",
-            "五線譜位置": "回升至 TL(趨勢線)",
-            "市場情緒": "價值回歸",
-            "訊號含義": "獲利了結(一)：股價回到合理區間，魚身已吃到一段。",
-            "操作動作 (SOP)": "【逐步退場】將手上 30% 的 00631L 賣出轉回 0050",
-            "目標持股配置": "60% (0050) / 40% (00631L)",
-            "策略邏輯": "鎖住低檔加碼的獲利，避免因市場在均線附近震盪造成槓桿耗損（Volatility Drag）。",
-        },
-        {
-            "zone": "p1sd",
-            "五線譜位置": "漲至 +1SD",
-            "市場情緒": "相對樂觀",
-            "訊號含義": "獲利了結(二)：股價高於平均，追高風險增加。",
-            "操作動作 (SOP)": "【逐步退場】將手上 15% 的 00631L 賣出轉回 0050",
-            "目標持股配置": "75% (0050) / 25% (00631L)",
-            "策略邏輯": "魚尾留給別人吃。此階段正2雖漲得快，但若回檔也跌得深，回歸原型ETF以保住戰果。",
-        },
-        {
-            "zone": "p2sd",
-            "五線譜位置": "漲至 +2SD",
-            "市場情緒": "極度樂觀",
-            "訊號含義": "風險警示：機率上的超漲區，隨時可能回調。",
-            "操作動作 (SOP)": "【防守/現金】續抱 0050 或考慮減碼轉現金",
-            "目標持股配置": "陸續出脫至 100% (0050)",
-            "策略邏輯": "此時嚴禁持有槓桿ETF。若保守者甚至可減碼 0050，保留現金等待下一次循環。",
-        },
     ]
 
     strategy_df = pd.DataFrame(strategy_rows).drop(columns=["zone"])
@@ -207,11 +255,7 @@ if show_strategy:
             return ["background-color: #ffe680"] * len(row)
         return [""] * len(row)
 
-    st.dataframe(
-        strategy_df.style.apply(highlight_current, axis=1),
-        use_container_width=True,
-        hide_index=True,
-    )
+    st.table(strategy_df.style.apply(highlight_current, axis=1).hide(axis="index"))
 
     zone_index = [r["zone"] for r in strategy_rows].index(current_zone)
     current_action = strategy_df.iloc[zone_index]["操作動作 (SOP)"]
