@@ -3,6 +3,9 @@
 部署平台：Streamlit Community Cloud (share.streamlit.io)
 """
 
+import re
+
+import requests
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -31,43 +34,78 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ================= 常用股票代號清單（供輸入建議） =================
-STOCK_SUGGESTIONS = {
+# ================= 全台股清單（供輸入建議，每日自動更新一次） =================
+# 若無法連線取得最新清單，退回這份精簡清單以維持基本可用性
+FALLBACK_STOCK_SUGGESTIONS = {
     "0050.TW": "元大台灣50",
     "0056.TW": "元大高股息",
     "006208.TW": "富邦台50",
     "00631L.TW": "元大台灣50正2",
     "00675L.TW": "富邦台灣加權正2",
     "00637L.TW": "元大滬深300正2",
-    "00733.TW": "富邦臺灣中小",
-    "00878.TW": "國泰永續高股息",
-    "00919.TW": "群益台灣精選高息",
-    "00929.TW": "復華台灣科技優息",
     "2330.TW": "台積電",
     "2317.TW": "鴻海",
     "2454.TW": "聯發科",
     "2412.TW": "中華電",
-    "2882.TW": "國泰金",
-    "2881.TW": "富邦金",
-    "2886.TW": "兆豐金",
-    "1301.TW": "台塑",
-    "2603.TW": "長榮",
-    "3008.TW": "大立光",
 }
-STOCK_OPTIONS = [f"{code} {name}" for code, name in STOCK_SUGGESTIONS.items()]
+
+STOCK_CODE_PATTERN = re.compile(r"^\d{4}$|^00\d{3,4}[A-Z]?$")
+
+
+@st.cache_data(ttl=86400)
+def load_full_stock_list():
+    """從證交所（上市）與櫃買中心（上櫃）公開資料抓取全台股代號與名稱，每日快取一次。"""
+    stock_map = {}
+
+    try:
+        resp = requests.get(
+            "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=10
+        )
+        resp.raise_for_status()
+        for item in resp.json():
+            code = item.get("Code", "").strip()
+            name = item.get("Name", "").strip()
+            if code and name and STOCK_CODE_PATTERN.match(code):
+                stock_map[f"{code}.TW"] = name
+    except Exception:
+        pass
+
+    try:
+        resp = requests.get(
+            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", timeout=10
+        )
+        resp.raise_for_status()
+        for item in resp.json():
+            code = item.get("SecuritiesCompanyCode", "").strip()
+            name = item.get("CompanyName", "").strip()
+            if code and name and STOCK_CODE_PATTERN.match(code):
+                stock_map[f"{code}.TWO"] = name
+    except Exception:
+        pass
+
+    return stock_map or FALLBACK_STOCK_SUGGESTIONS
+
+
+STOCK_SUGGESTIONS = load_full_stock_list()
+STOCK_OPTIONS = sorted(
+    (f"{code} {name}" for code, name in STOCK_SUGGESTIONS.items()),
+    key=lambda s: s.split(" ")[0],
+)
 
 # ================= 參數設定（主頁） =================
 with st.container(border=True):
     st.subheader("⚙️ 參數設定")
     col_a, col_b, col_c, col_d = st.columns([2, 2, 2, 1])
     with col_a:
+        default_choice = f"0050.TW {STOCK_SUGGESTIONS.get('0050.TW', '元大台灣50')}"
+        default_index = STOCK_OPTIONS.index(default_choice) if default_choice in STOCK_OPTIONS else 0
         stock_choice = st.selectbox(
             "股票代號",
             options=STOCK_OPTIONS,
-            index=0,
+            index=default_index,
             accept_new_options=True,
             filter_mode="fuzzy",
-            help="輸入 1~2 個字即可從清單中篩選，也可直接輸入其他股票代號（例如 2308.TW）",
+            help="輸入 1~2 個字即可從全台股清單中篩選（清單每日自動更新），也可直接輸入其他股票代號（例如 2308.TW）",
         )
         stock_symbol = stock_choice.split(" ")[0].strip() if stock_choice else "0050.TW"
     with col_b:
