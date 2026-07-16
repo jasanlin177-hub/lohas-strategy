@@ -137,6 +137,7 @@ with st.container(border=True):
         years_window = st.slider("回溯年限（年）", min_value=1.0, max_value=10.0, value=3.5, step=0.5)
     with col_c:
         show_strategy = st.checkbox("顯示「0050 操作策略建議（SOP）」", value=True)
+        show_channel = st.checkbox("顯示樂活通道（20週均線 ±2SD）", value=True)
     with col_d:
         st.write("")
         run_btn = st.button("🔄 重新計算", use_container_width=True)
@@ -194,6 +195,63 @@ def calculate_lohas_strategy(symbol: str, years: float):
         result["pos"] = "⚖️ 回歸趨勢線 (價值回歸)"
         result["zone"] = "tl"
 
+    # ---------- 樂活通道（20週均線 ±2SD） ----------
+    weekly = df.set_index("Date")["Close"].resample("W-FRI").last().dropna()
+    lc_ml = weekly.rolling(20).mean()
+    lc_sd = weekly.rolling(20).std()
+    lc_ub = lc_ml + 2 * lc_sd
+    lc_lb = lc_ml - 2 * lc_sd
+
+    weekly_df = pd.DataFrame(
+        {"Date": weekly.index, "Close": weekly.values, "LC_ML": lc_ml.values, "LC_UB": lc_ub.values, "LC_LB": lc_lb.values}
+    )
+
+    def classify(row):
+        if pd.isna(row["LC_UB"]) or pd.isna(row["LC_LB"]):
+            return None
+        if row["Close"] > row["LC_UB"]:
+            return "above"
+        if row["Close"] < row["LC_LB"]:
+            return "below"
+        return "within"
+
+    weekly_df["status"] = weekly_df.apply(classify, axis=1)
+    weekly_df["prev_status"] = weekly_df["status"].shift(1)
+
+    def get_signal(row):
+        if row["status"] == "within" and row["prev_status"] == "below":
+            return "buy"
+        if row["status"] == "within" and row["prev_status"] == "above":
+            return "sell"
+        return None
+
+    weekly_df["signal"] = weekly_df.apply(get_signal, axis=1)
+
+    # 把週線的樂活通道前向填補回日線，供畫圖使用
+    channel_daily = pd.merge_asof(
+        df[["Date"]].sort_values("Date"),
+        weekly_df[["Date", "LC_ML", "LC_UB", "LC_LB"]].sort_values("Date"),
+        on="Date",
+        direction="backward",
+    )
+    df["LC_ML"] = channel_daily["LC_ML"].values
+    df["LC_UB"] = channel_daily["LC_UB"].values
+    df["LC_LB"] = channel_daily["LC_LB"].values
+
+    result["lc_available"] = bool(weekly_df["LC_ML"].notna().any())
+    if result["lc_available"]:
+        latest_week = weekly_df.dropna(subset=["LC_ML"]).iloc[-1]
+        result["lc_ml"] = float(latest_week["LC_ML"])
+        result["lc_ub"] = float(latest_week["LC_UB"])
+        result["lc_lb"] = float(latest_week["LC_LB"])
+        result["lc_status"] = latest_week["status"]
+        result["lc_latest_signal"] = latest_week["signal"]
+        result["lc_signal_events"] = weekly_df[weekly_df["signal"].notna()][
+            ["Date", "Close", "signal"]
+        ].to_dict("records")
+    else:
+        result["lc_signal_events"] = []
+
     return df, result
 
 
@@ -247,6 +305,36 @@ legend_labels = [
     f"-1SD: {val_m1sd:.2f}",
     f"-2SD: {val_m2sd:.2f}",
 ]
+
+if show_channel and advice.get("lc_available"):
+    line_lc_ml, = ax.plot(df["Date"], df["LC_ML"], color="purple", linestyle="--", linewidth=1.5)
+    line_lc_ub, = ax.plot(df["Date"], df["LC_UB"], color="purple", linewidth=1, alpha=0.7)
+    line_lc_lb, = ax.plot(df["Date"], df["LC_LB"], color="purple", linewidth=1, alpha=0.7)
+    ax.fill_between(df["Date"], df["LC_LB"], df["LC_UB"], color="purple", alpha=0.05)
+
+    buy_events = [e for e in advice["lc_signal_events"] if e["signal"] == "buy"]
+    sell_events = [e for e in advice["lc_signal_events"] if e["signal"] == "sell"]
+    legend_handles += [line_lc_ml, line_lc_ub, line_lc_lb]
+    legend_labels += [
+        f"樂活 ML(20W): {advice['lc_ml']:.2f}",
+        f"樂活 UB: {advice['lc_ub']:.2f}",
+        f"樂活 LB: {advice['lc_lb']:.2f}",
+    ]
+    if buy_events:
+        scatter_buy = ax.scatter(
+            [e["Date"] for e in buy_events], [e["Close"] for e in buy_events],
+            marker="^", color="green", s=100, zorder=5,
+        )
+        legend_handles.append(scatter_buy)
+        legend_labels.append("樂活通道買進訊號")
+    if sell_events:
+        scatter_sell = ax.scatter(
+            [e["Date"] for e in sell_events], [e["Close"] for e in sell_events],
+            marker="v", color="red", s=100, zorder=5,
+        )
+        legend_handles.append(scatter_sell)
+        legend_labels.append("樂活通道賣出訊號")
+
 ax.legend(legend_handles, legend_labels, loc="upper left", frameon=True, fontsize=10)
 
 ax.set_title(f"{stock_symbol} Lohas Strategy ({years_window}Y Window)", fontsize=14)
@@ -254,6 +342,42 @@ ax.grid(True, alpha=0.3)
 fig.tight_layout()
 
 st.pyplot(fig)
+
+if show_channel and not advice.get("lc_available"):
+    st.caption("⚠️ 回溯年限不足20週，暫無法計算樂活通道，請調高「回溯年限」。")
+
+# ================= 樂活通道訊號 =================
+if show_channel and advice.get("lc_available"):
+    st.divider()
+    st.subheader("🌊 樂活通道訊號（20週均線 ±2SD）")
+
+    lc_col1, lc_col2, lc_col3 = st.columns(3)
+    lc_col1.metric("中軌 (ML)", f"{advice['lc_ml']:.2f}")
+    lc_col2.metric("上軌 (UB)", f"{advice['lc_ub']:.2f}")
+    lc_col3.metric("下軌 (LB)", f"{advice['lc_lb']:.2f}")
+
+    lc_status = advice["lc_status"]
+    lc_signal = advice["lc_latest_signal"]
+    if lc_status == "below":
+        st.warning("🔻 跌破樂活通道下軌，尚未重新站回，建議先觀望")
+    elif lc_status == "above":
+        st.info("🔺 站上樂活通道上軌，尚未出現拉回訊號")
+    elif lc_signal == "buy":
+        st.success("✅ 買進訊號：本週剛從下軌重新站回通道內")
+    elif lc_signal == "sell":
+        st.warning("⚠️ 賣出訊號：本週剛從上軌重新拉回通道內")
+    else:
+        st.info("通道內盤整，暫無明確訊號")
+
+    lc_rule_df = pd.DataFrame(
+        [
+            {"情境": "跌破下軌後重新站回", "訊號": "買進時機（相對低點）"},
+            {"情境": "漲破上軌後重新拉回", "訊號": "賣出時機（相對高檔）"},
+            {"情境": "跌破下軌持續探底", "訊號": "不宜進場，建議觀望"},
+        ]
+    )
+    st.table(lc_rule_df)
+    st.caption("樂活通道概念來自薛兆亨（Tivo168），僅供參考，非投資建議。")
 
 # ================= 操作策略建議 (SOP) =================
 if show_strategy:
