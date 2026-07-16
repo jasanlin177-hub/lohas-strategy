@@ -305,36 +305,6 @@ legend_labels = [
     f"-1SD: {val_m1sd:.2f}",
     f"-2SD: {val_m2sd:.2f}",
 ]
-
-if show_channel and advice.get("lc_available"):
-    line_lc_ml, = ax.plot(df["Date"], df["LC_ML"], color="purple", linestyle="--", linewidth=1.5)
-    line_lc_ub, = ax.plot(df["Date"], df["LC_UB"], color="purple", linewidth=1, alpha=0.7)
-    line_lc_lb, = ax.plot(df["Date"], df["LC_LB"], color="purple", linewidth=1, alpha=0.7)
-    ax.fill_between(df["Date"], df["LC_LB"], df["LC_UB"], color="purple", alpha=0.05)
-
-    buy_events = [e for e in advice["lc_signal_events"] if e["signal"] == "buy"]
-    sell_events = [e for e in advice["lc_signal_events"] if e["signal"] == "sell"]
-    legend_handles += [line_lc_ml, line_lc_ub, line_lc_lb]
-    legend_labels += [
-        f"樂活 ML(20W): {advice['lc_ml']:.2f}",
-        f"樂活 UB: {advice['lc_ub']:.2f}",
-        f"樂活 LB: {advice['lc_lb']:.2f}",
-    ]
-    if buy_events:
-        scatter_buy = ax.scatter(
-            [e["Date"] for e in buy_events], [e["Close"] for e in buy_events],
-            marker="^", color="green", s=100, zorder=5,
-        )
-        legend_handles.append(scatter_buy)
-        legend_labels.append("樂活通道買進訊號")
-    if sell_events:
-        scatter_sell = ax.scatter(
-            [e["Date"] for e in sell_events], [e["Close"] for e in sell_events],
-            marker="v", color="red", s=100, zorder=5,
-        )
-        legend_handles.append(scatter_sell)
-        legend_labels.append("樂活通道賣出訊號")
-
 ax.legend(legend_handles, legend_labels, loc="upper left", frameon=True, fontsize=10)
 
 ax.set_title(f"{stock_symbol} Lohas Strategy ({years_window}Y Window)", fontsize=14)
@@ -343,13 +313,52 @@ fig.tight_layout()
 
 st.pyplot(fig)
 
+# ================= 樂活通道圖與訊號 =================
 if show_channel and not advice.get("lc_available"):
     st.caption("⚠️ 回溯年限不足20週，暫無法計算樂活通道，請調高「回溯年限」。")
 
-# ================= 樂活通道訊號 =================
 if show_channel and advice.get("lc_available"):
     st.divider()
     st.subheader("🌊 樂活通道訊號（20週均線 ±2SD）")
+
+    fig2, ax2 = plt.subplots(figsize=(12, 7))
+    line2_price, = ax2.plot(df["Date"], df["Close"], color="black", alpha=0.75, linewidth=2)
+    line2_ml, = ax2.plot(df["Date"], df["LC_ML"], color="purple", linestyle="--", linewidth=1.5)
+    line2_ub, = ax2.plot(df["Date"], df["LC_UB"], color="purple", linewidth=1, alpha=0.7)
+    line2_lb, = ax2.plot(df["Date"], df["LC_LB"], color="purple", linewidth=1, alpha=0.7)
+    ax2.fill_between(df["Date"], df["LC_LB"], df["LC_UB"], color="purple", alpha=0.05)
+
+    legend2_handles = [line2_price, line2_ml, line2_ub, line2_lb]
+    legend2_labels = [
+        f"Price: {val_price:.2f}",
+        f"樂活 ML(20W): {advice['lc_ml']:.2f}",
+        f"樂活 UB: {advice['lc_ub']:.2f}",
+        f"樂活 LB: {advice['lc_lb']:.2f}",
+    ]
+
+    buy_events = [e for e in advice["lc_signal_events"] if e["signal"] == "buy"]
+    sell_events = [e for e in advice["lc_signal_events"] if e["signal"] == "sell"]
+    if buy_events:
+        scatter_buy = ax2.scatter(
+            [e["Date"] for e in buy_events], [e["Close"] for e in buy_events],
+            marker="^", color="green", s=100, zorder=5,
+        )
+        legend2_handles.append(scatter_buy)
+        legend2_labels.append("樂活通道買進訊號")
+    if sell_events:
+        scatter_sell = ax2.scatter(
+            [e["Date"] for e in sell_events], [e["Close"] for e in sell_events],
+            marker="v", color="red", s=100, zorder=5,
+        )
+        legend2_handles.append(scatter_sell)
+        legend2_labels.append("樂活通道賣出訊號")
+
+    ax2.legend(legend2_handles, legend2_labels, loc="upper left", frameon=True, fontsize=10)
+    ax2.set_title(f"{stock_symbol} Lohas Channel (20-Week MA ±2SD)", fontsize=14)
+    ax2.grid(True, alpha=0.3)
+    fig2.tight_layout()
+
+    st.pyplot(fig2)
 
     lc_col1, lc_col2, lc_col3 = st.columns(3)
     lc_col1.metric("中軌 (ML)", f"{advice['lc_ml']:.2f}")
