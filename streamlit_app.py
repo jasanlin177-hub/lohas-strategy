@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
+import plotly.graph_objects as go
 from datetime import datetime, timedelta
 
 # ================= 頁面設定 =================
@@ -168,6 +168,9 @@ def calculate_lohas_strategy(symbol: str, years: float):
     residuals = y - df["TL"].values
     std_dev = float(np.std(residuals))
 
+    r2 = 1 - np.sum(residuals ** 2) / np.sum((y - np.mean(y)) ** 2)
+    cv = std_dev / float(np.mean(y)) * 100  # 變異係數 = SD / 平均收盤價，以 % 表示
+
     latest = df.iloc[-1]
     price = float(latest["Close"])
     tl = float(latest["TL"])
@@ -177,7 +180,7 @@ def calculate_lohas_strategy(symbol: str, years: float):
     tl_minus_1sd = tl - 1 * std_dev
     tl_minus_2sd = tl - 2 * std_dev
 
-    result = {"price": price, "tl": tl, "sd": std_dev}
+    result = {"price": price, "tl": tl, "sd": std_dev, "r2": float(r2), "cv": float(cv)}
 
     if price < tl_minus_2sd:
         result["pos"] = "📉 跌破 -2SD (極度悲觀)"
@@ -275,43 +278,35 @@ val_m1sd = val_tl - 1 * val_sd
 val_m2sd = val_tl - 2 * val_sd
 
 # ================= 文字報告 =================
-col1, col2, col3 = st.columns(3)
+col1, col2, col3, col4, col5 = st.columns(5)
 col1.metric("現價", f"{val_price:.2f}")
 col2.metric("趨勢線 (TL)", f"{val_tl:.2f}")
 col3.metric("標準差 (SD)", f"{val_sd:.2f}")
+col4.metric("變異係數 (CV)", f"{advice['cv']:.2f}%")
+col5.metric("決定係數 (R²)", f"{advice['r2']:.3f}")
 
 st.subheader(f"目前位置：{advice['pos']}")
 
 # ================= 繪圖 =================
-fig, ax = plt.subplots(figsize=(12, 7))
+fig = go.Figure()
 
-line_price, = ax.plot(df["Date"], df["Close"], color="black", alpha=0.75, linewidth=2)
-line_tl, = ax.plot(df["Date"], df["TL"], color="green", linestyle="--", linewidth=2)
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 2 * val_sd, name=f"-2SD: {val_m2sd:.2f}", line=dict(color="blue", width=1)))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 1 * val_sd, name=f"-1SD: {val_m1sd:.2f}", line=dict(color="cyan", width=1), fill="tonexty", fillcolor="rgba(0,0,255,0.05)"))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"], name=f"TL (Trend): {val_tl:.2f}", line=dict(color="green", width=2, dash="dash")))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 1 * val_sd, name=f"+1SD: {val_p1sd:.2f}", line=dict(color="orange", width=1)))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 2 * val_sd, name=f"+2SD: {val_p2sd:.2f}", line=dict(color="red", width=1), fill="tonexty", fillcolor="rgba(255,0,0,0.05)"))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name=f"Price: {val_price:.2f}", line=dict(color="black", width=2)))
 
-line_p2sd, = ax.plot(df["Date"], df["TL"] + 2 * val_sd, color="red", linewidth=1)
-line_p1sd, = ax.plot(df["Date"], df["TL"] + 1 * val_sd, color="orange", linewidth=1)
-line_m1sd, = ax.plot(df["Date"], df["TL"] - 1 * val_sd, color="cyan", linewidth=1)
-line_m2sd, = ax.plot(df["Date"], df["TL"] - 2 * val_sd, color="blue", linewidth=1)
+fig.update_layout(
+    title=f"{stock_symbol} Lohas Strategy ({years_window}Y Window)",
+    hovermode="x unified",
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    margin=dict(t=60),
+)
+fig.update_xaxes(showspikes=True, spikemode="across", spikesnap="cursor", spikethickness=1, spikedash="solid")
+fig.update_yaxes(showspikes=True, spikethickness=1)
 
-ax.fill_between(df["Date"], df["TL"] + 1 * val_sd, df["TL"] + 2 * val_sd, color="red", alpha=0.05)
-ax.fill_between(df["Date"], df["TL"] - 2 * val_sd, df["TL"] - 1 * val_sd, color="blue", alpha=0.05)
-
-legend_handles = [line_price, line_p2sd, line_p1sd, line_tl, line_m1sd, line_m2sd]
-legend_labels = [
-    f"Price: {val_price:.2f}",
-    f"+2SD: {val_p2sd:.2f}",
-    f"+1SD: {val_p1sd:.2f}",
-    f"TL (Trend): {val_tl:.2f}",
-    f"-1SD: {val_m1sd:.2f}",
-    f"-2SD: {val_m2sd:.2f}",
-]
-ax.legend(legend_handles, legend_labels, loc="upper left", frameon=True, fontsize=10)
-
-ax.set_title(f"{stock_symbol} Lohas Strategy ({years_window}Y Window)", fontsize=14)
-ax.grid(True, alpha=0.3)
-fig.tight_layout()
-
-st.pyplot(fig)
+st.plotly_chart(fig, use_container_width=True)
 
 # ================= 樂活通道圖與訊號 =================
 if show_channel and not advice.get("lc_available"):
@@ -321,44 +316,37 @@ if show_channel and advice.get("lc_available"):
     st.divider()
     st.subheader("🌊 樂活通道訊號（20週均線 ±2SD）")
 
-    fig2, ax2 = plt.subplots(figsize=(12, 7))
-    line2_price, = ax2.plot(df["Date"], df["Close"], color="black", alpha=0.75, linewidth=2)
-    line2_ml, = ax2.plot(df["Date"], df["LC_ML"], color="purple", linestyle="--", linewidth=1.5)
-    line2_ub, = ax2.plot(df["Date"], df["LC_UB"], color="purple", linewidth=1, alpha=0.7)
-    line2_lb, = ax2.plot(df["Date"], df["LC_LB"], color="purple", linewidth=1, alpha=0.7)
-    ax2.fill_between(df["Date"], df["LC_LB"], df["LC_UB"], color="purple", alpha=0.05)
-
-    legend2_handles = [line2_price, line2_ml, line2_ub, line2_lb]
-    legend2_labels = [
-        f"Price: {val_price:.2f}",
-        f"樂活 ML(20W): {advice['lc_ml']:.2f}",
-        f"樂活 UB: {advice['lc_ub']:.2f}",
-        f"樂活 LB: {advice['lc_lb']:.2f}",
-    ]
+    fig2 = go.Figure()
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_LB"], name=f"Lohas LB: {advice['lc_lb']:.2f}", line=dict(color="purple", width=1)))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_UB"], name=f"Lohas UB: {advice['lc_ub']:.2f}", line=dict(color="purple", width=1), fill="tonexty", fillcolor="rgba(128,0,128,0.05)"))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_ML"], name=f"Lohas ML(20W): {advice['lc_ml']:.2f}", line=dict(color="purple", width=1.5, dash="dash")))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name=f"Price: {val_price:.2f}", line=dict(color="black", width=2)))
 
     buy_events = [e for e in advice["lc_signal_events"] if e["signal"] == "buy"]
     sell_events = [e for e in advice["lc_signal_events"] if e["signal"] == "sell"]
     if buy_events:
-        scatter_buy = ax2.scatter(
-            [e["Date"] for e in buy_events], [e["Close"] for e in buy_events],
-            marker="^", color="green", s=100, zorder=5,
-        )
-        legend2_handles.append(scatter_buy)
-        legend2_labels.append("樂活通道買進訊號")
+        fig2.add_trace(go.Scatter(
+            x=[e["Date"] for e in buy_events], y=[e["Close"] for e in buy_events],
+            name="Buy Signal", mode="markers",
+            marker=dict(symbol="triangle-up", color="green", size=14),
+        ))
     if sell_events:
-        scatter_sell = ax2.scatter(
-            [e["Date"] for e in sell_events], [e["Close"] for e in sell_events],
-            marker="v", color="red", s=100, zorder=5,
-        )
-        legend2_handles.append(scatter_sell)
-        legend2_labels.append("樂活通道賣出訊號")
+        fig2.add_trace(go.Scatter(
+            x=[e["Date"] for e in sell_events], y=[e["Close"] for e in sell_events],
+            name="Sell Signal", mode="markers",
+            marker=dict(symbol="triangle-down", color="red", size=14),
+        ))
 
-    ax2.legend(legend2_handles, legend2_labels, loc="upper left", frameon=True, fontsize=10)
-    ax2.set_title(f"{stock_symbol} Lohas Channel (20-Week MA ±2SD)", fontsize=14)
-    ax2.grid(True, alpha=0.3)
-    fig2.tight_layout()
+    fig2.update_layout(
+        title=f"{stock_symbol} Lohas Channel (20-Week MA ±2SD)",
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        margin=dict(t=60),
+    )
+    fig2.update_xaxes(showspikes=True, spikemode="across", spikesnap="cursor", spikethickness=1, spikedash="solid")
+    fig2.update_yaxes(showspikes=True, spikethickness=1)
 
-    st.pyplot(fig2)
+    st.plotly_chart(fig2, use_container_width=True)
 
     lc_col1, lc_col2, lc_col3 = st.columns(3)
     lc_col1.metric("中軌 (ML)", f"{advice['lc_ml']:.2f}")
