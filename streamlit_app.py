@@ -290,12 +290,14 @@ st.subheader(f"目前位置：{advice['pos']}")
 # ================= 繪圖 =================
 fig = go.Figure()
 
-fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 2 * val_sd, name=f"-2SD: {val_m2sd:.2f}", line=dict(color="blue", width=1)))
-fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 1 * val_sd, name=f"-1SD: {val_m1sd:.2f}", line=dict(color="cyan", width=1), fill="tonexty", fillcolor="rgba(0,0,255,0.05)"))
-fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"], name=f"TL (Trend): {val_tl:.2f}", line=dict(color="green", width=2, dash="dash")))
-fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 1 * val_sd, name=f"+1SD: {val_p1sd:.2f}", line=dict(color="orange", width=1)))
-fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 2 * val_sd, name=f"+2SD: {val_p2sd:.2f}", line=dict(color="red", width=1), fill="tonexty", fillcolor="rgba(255,0,0,0.05)"))
-fig.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name=f"Price: {val_price:.2f}", line=dict(color="black", width=2)))
+hover_fmt = "%{y:.2f}<extra></extra>"
+# 順序即為 legend／hover 顯示順序：還原價 → +2SD → +1SD(對+2SD填色) → TL → -1SD → -2SD(對-1SD填色)
+fig.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name="還原價", line=dict(color="black", width=2), hovertemplate=hover_fmt))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 2 * val_sd, name="+2SD", line=dict(color="red", width=1), hovertemplate=hover_fmt))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] + 1 * val_sd, name="+1SD", line=dict(color="orange", width=1), fill="tonexty", fillcolor="rgba(255,0,0,0.05)", hovertemplate=hover_fmt))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"], name="TL", line=dict(color="green", width=2, dash="dash"), hovertemplate=hover_fmt))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 1 * val_sd, name="-1SD", line=dict(color="cyan", width=1), hovertemplate=hover_fmt))
+fig.add_trace(go.Scatter(x=df["Date"], y=df["TL"] - 2 * val_sd, name="-2SD", line=dict(color="blue", width=1), fill="tonexty", fillcolor="rgba(0,0,255,0.05)", hovertemplate=hover_fmt))
 
 fig.update_layout(
     title=f"{stock_symbol} Lohas Strategy ({years_window}Y Window)",
@@ -317,10 +319,15 @@ if show_channel and advice.get("lc_available"):
     st.subheader("🌊 樂活通道訊號（20週均線 ±2SD）")
 
     fig2 = go.Figure()
-    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_LB"], name=f"Lohas LB: {advice['lc_lb']:.2f}", line=dict(color="purple", width=1)))
-    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_UB"], name=f"Lohas UB: {advice['lc_ub']:.2f}", line=dict(color="purple", width=1), fill="tonexty", fillcolor="rgba(128,0,128,0.05)"))
-    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_ML"], name=f"Lohas ML(20W): {advice['lc_ml']:.2f}", line=dict(color="purple", width=1.5, dash="dash")))
-    fig2.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name=f"Price: {val_price:.2f}", line=dict(color="black", width=2)))
+    # 隱形輔助線只負責畫出 UB~LB 的淡紫色區間，不進圖例/hover（因為顯示順序是 還原價/UB/MA20/LB，
+    # UB 和 LB 在畫面上不相鄰，無法直接用 fill="tonexty" 疊在真正顯示的線上）
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_LB"], showlegend=False, hoverinfo="skip", line=dict(width=0)))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_UB"], showlegend=False, hoverinfo="skip", line=dict(width=0), fill="tonexty", fillcolor="rgba(128,0,128,0.05)"))
+
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["Close"], name="還原價", line=dict(color="black", width=2), hovertemplate=hover_fmt))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_UB"], name="UB", line=dict(color="purple", width=1), hovertemplate=hover_fmt))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_ML"], name="MA20", line=dict(color="purple", width=1.5, dash="dash"), hovertemplate=hover_fmt))
+    fig2.add_trace(go.Scatter(x=df["Date"], y=df["LC_LB"], name="LB", line=dict(color="purple", width=1), hovertemplate=hover_fmt))
 
     buy_events = [e for e in advice["lc_signal_events"] if e["signal"] == "buy"]
     sell_events = [e for e in advice["lc_signal_events"] if e["signal"] == "sell"]
@@ -329,12 +336,14 @@ if show_channel and advice.get("lc_available"):
             x=[e["Date"] for e in buy_events], y=[e["Close"] for e in buy_events],
             name="Buy Signal", mode="markers",
             marker=dict(symbol="triangle-up", color="green", size=14),
+            hovertemplate=hover_fmt,
         ))
     if sell_events:
         fig2.add_trace(go.Scatter(
             x=[e["Date"] for e in sell_events], y=[e["Close"] for e in sell_events],
             name="Sell Signal", mode="markers",
             marker=dict(symbol="triangle-down", color="red", size=14),
+            hovertemplate=hover_fmt,
         ))
 
     fig2.update_layout(
